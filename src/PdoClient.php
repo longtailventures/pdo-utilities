@@ -12,7 +12,9 @@ class PdoClient
 	protected static $_connections;
 
 	protected static $_connectionParams;
-	protected static $_errorMode;
+
+	/** @var array<string, array<int, mixed>> $_attributes keyed by connection id */
+	protected static $_attributes = [];
 
 
 	/**
@@ -27,9 +29,17 @@ class PdoClient
 	 * - username
 	 * - password
      *
-     * @param int $errorMode
-     * Should be a PDO constant
-     * Optional, default is PDO::ERRMODE_SILENT
+     * @param array<int, mixed> $attributes
+     * PDO attributes to set on the connection, keyed by PDO constant. Applied when the connection
+     * is opened, which getConnection() does lazily. Optional, default is none
+     *
+     * Of note is PDO::ATTR_STRINGIFY_FETCHES: php >= 8.1 returns native types by default, while
+     * the application bootstraps set it to true on every connection they build. Pass it here so a
+     * test reads the same types the application does
+     *
+     * PDO::ATTR_ERRMODE belongs here too. It used to be its own $errorMode argument, which was a
+     * single shared static across every connection and, since php 8.0 made PDO::ERRMODE_EXCEPTION
+     * the default, no longer changed anything
 	 *
      * @throws Exception
      * If $name is empty
@@ -37,7 +47,7 @@ class PdoClient
 	 * @return bool $isSetup
 	 * True if setup, false otherwise
 	 */
-	public static function setup($name, array $connectionParams, $errorMode = PDO::ERRMODE_SILENT) : bool
+	public static function setup($name, array $connectionParams, array $attributes = []) : bool
 	{
 		if (empty($name))
 			throw new Exception("A name must be specified");
@@ -47,7 +57,7 @@ class PdoClient
 		self::clearConnection($connectionId);
 
 		self::addConnectionParams($name, $connectionParams);
-		self::$_errorMode = $errorMode;
+		self::$_attributes[$connectionId] = $attributes;
 
 		return true;
 	}
@@ -143,8 +153,8 @@ class PdoClient
 				{
 					$connection = new PDO($dsn, $connectionParams['username'], $connectionParams['password']);
 
-					if (self::$_errorMode == PDO::ERRMODE_EXCEPTION)
-					   $connection->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+					foreach (self::$_attributes[$connectionId] ?? [] as $attribute => $value)
+					   $connection->setAttribute($attribute, $value);
 
 					$isConnectionFound = true;
 				}
@@ -233,6 +243,8 @@ class PdoClient
 		self::$_connections[$connectionId] = null;
 		if (isset(self::$_connectionParams[$connectionId]))
 		    unset(self::$_connectionParams[$connectionId]);
+		if (isset(self::$_attributes[$connectionId]))
+		    unset(self::$_attributes[$connectionId]);
     }
 
 
